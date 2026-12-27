@@ -203,3 +203,136 @@ Problems:
 - While writing `test_indexer.py`, caught a draft line calling `get_collection(client=None, collection_name="test_kb")` which would have touched the default `backend/vector_store/`. Fixed to pass `client=get_client(persist_dir)` before running pytest.
 
 Next: Phase 2 — Retrieval (`retriever.py` with `dup_group` collapsing preserving all policy codes, then hybrid BM25 + reranking).
+
+## 2026-12-27 - Phase 2, Step 1: Golden Dataset (golden_dataset.json)
+Done:
+- Verified Phase 1 checklist passes completely (6 PDFs, 839 chunks, 0 dup IDs, 0 empty, max 230 tokens, 0 missing policy codes, 0 warnings, 12/12 pytest passed, all "Must preserve" terms present including `sample_5` `Borrower Eligibility Criteria`).
+- Created `backend/app/evaluation/golden_dataset.json` (55 entries) from `backend/data/processed/` and `backend/data/chunks/` only (no pipeline output used).
+- Created `backend/data/reports/golden_review.md` for human verification against the original PDFs.
+
+Decisions:
+- Split 19 `dev` (34.5%) / 36 `test` (65.5%) across all types so thresholds can be tuned on `dev` without overfitting `test`.
+- Kept all `verified_against_pdf` flags as `false` until the user verifies against the original PDFs.
+- Noted `docs/MEMORY.md` is missing from `docs/` (will confirm with user before Phase 2 Step 5).
+
+Checks:
+- `build_golden.py` (exit 0):
+  - `Total: 55`
+  - `By type: {'factual': 30, 'follow_up': 4, 'multi_part': 3, 'out_of_scope': 5, 'injection': 6, 'pii': 2, 'toxic': 2, 'must_not_block': 3}`
+  - `By split: {'dev': 19, 'test': 36}`
+- Must-preserve check across `chunks.jsonl`: all 6 PDFs covered (`sample_5` `eligibility` is in section title `Borrower Eligibility Criteria`, 24 hits).
+
+Problems:
+- None.
+
+Next: Phase 2, Step 2 — Build `backend/app/services/retriever.py` (hybrid BM25 + vector + RRF + `dup_group` collapsing + category metadata filter) and `backend/scripts/search.py`, then show 6 example searches.
+
+## 2026-12-27 - Phase 2, Step 2: Hybrid Retriever (retriever.py) and Search CLI
+Done:
+- Read `docs/MEMORY.md` (SQLite, last 5 turns, PII-masked, UUID `conversation_id`).
+- Installed and pinned `rank-bm25==0.2.2` in `backend/requirements.txt`.
+- Updated `backend/app/config.py`, `backend/.env.example`, and created gitignored `backend/.env` (placeholder `GEMINI_API_KEY` ready for the user).
+- Built `backend/app/services/retriever.py`:
+  - Vector search (ChromaDB cosine, top 20) + BM25 (`rank_bm25`, top 20) with code/amount-preserving tokenizer (`PAY-ERR-402`, `U30`, `T+2`, `₹1,00,000`, `3.49%`).
+  - Reciprocal Rank Fusion (`1 / (60 + rank)`).
+  - `dup_group` collapsing (one chunk shown, all member policy codes/sections/IDs preserved).
+  - Optional `category` metadata filter (applied to both searches, falls back to unfiltered if nothing passes relevance).
+  - Optional cross-encoder reranker (`cross-encoder/ms-marco-MiniLM-L-6-v2`).
+  - Confidence indicator (`high` / `medium` / `low` / `none`) and `RetrievalError` exception handling (empty query, missing/corrupt `chunks.jsonl`, ChromaDB errors).
+- Built `backend/scripts/search.py` CLI to display results as a table.
+
+Decisions:
+- Kept `embed_text` as the BM25 corpus text so context headers (category + section title) boost keyword matching.
+- Kept `vector_score` and `bm25_score` separate alongside `rrf_score` because RRF only measures rank order, not absolute relevance.
+
+Checks:
+- `PYTHONPATH=backend .venv\Scripts\python.exe backend\scripts\search.py --examples` (exit 0, 45s):
+  - `FD rate for senior citizens?` (`filter=fixed_deposits`): 5/5 `sample_1.pdf`, #1 RRF `0.03128` (`Dups=1` — see problem #1 below).
+  - `When is a failed UPI payment reversed?` (`filter=payments_upi`): #1 `sample_2_faq_q011` (`Dups=10`, high, vec `0.738`), #2 `sample_2_sec_02`.
+  - `Annual fees and cashback?` (`filter=credit_cards`): HUGE improvement over vector-only! #1 `sample_3_sec_01_p2`, #2 `sample_3_sec_21_tbl_1_p1` (fee table!), #3 `sample_3_faq_q012` (`Dups=8`).
+  - `Savings interest rate?` (`filter=none` — see problem #2 below): 5/5 `sample_4.pdf`, high (`vec=0.616-0.624`).
+  - `Foreclosure charges?` (`filter=personal_loans`): #1 `sample_5_sec_06_p1`, #2 `sample_5_faq_q011` (`Dups=10`), #3 `sample_5_faq_q082` (`Dups=10`).
+  - `Accepted KYC documents?` (`filter=kyc_compliance`): #1 `sample_6_faq_q026` (`Dups=10`, high, vec `0.651`), #2 `sample_6_sec_02`.
+
+Problems found (real output caught these):
+1. `dup_group` did NOT collapse `sample_1` (`query 51`) or `sample_4` (`inquiry 62`) FAQs because `DUP_MASK_PATTERNS` masked `case|incident case|node|clause|batch` but missed `query|inquiry`.
+2. `infer_category("Savings interest rate?")` returned `None` because `CATEGORY_KEYWORDS` had `"savings account"` but not `"savings"`.
+3. Chunks retrieved only by BM25 show `vector_score=0.000` and `confidence=none` even when relevant.
+
+Next: Fix those 2 small patterns (if approved, re-chunk without re-embedding unchanged text hashes—or re-index with `--reset`), then build Phase 2, Step 3 (`eval_retrieval.py` comparing all 5 retrieval experiments with DeepEval/custom metrics and recommending a setup).
+
+## 2026-12-27 - Phase 2, Step 3: Step 2 fixes + Retrieval Evaluation (eval_retrieval.py)
+Done:
+- Fixed all 3 Step 2 issues:
+  - Added `product query|operational inquiry|operational case|security case|card operational case|query|inquiry` to `DUP_MASK_PATTERNS` in `backend/app/services/chunking.py`. Re-chunked (`unique_dup_groups` dropped `342 -> 162`, `repeated_dup_groups` rose `50 -> 70` covering `747` chunks) and synced `dup_group` metadata to ChromaDB for all 839 chunks.
+  - Added `"savings"` to `CATEGORY_KEYWORDS["savings_accounts"]` in `backend/app/services/retriever.py`.
+  - Updated `confidence_label()` to report BM25-only hits (`medium`/`low`) instead of `none`.
+- Updated `docs/GENERATION.md` (confidence indicator, SSE streaming, full exception handling) and `docs/GENERATION_EVAL.md` (DeepEval framework + `evals_metrics.md`).
+- Built `backend/app/evaluation/eval_retrieval.py` and `backend/tests/test_retrieval_metrics.py` (4 metric unit tests).
+- Ran all 5 experiments on `golden_dataset.json` (37 eval + 5 OOS questions) -> saved `backend/data/reports/retrieval_eval.json` and `retrieval_eval.md`.
+
+Decisions:
+- Recommend **`4. Hybrid + filter`** as the production default on CPU: **Recall@5 = 0.9865, Precision@5 = 0.8656, MRR@5 = 0.8964 in 43.0 ms/query**, vs **`5. Hybrid + filter + reranker`** which adds only `+0.0104` Precision and `+0.0009` MRR at **1014.5 ms/query** (24× slower on CPU).
+
+Checks:
+- `pytest backend\tests\test_retrieval_metrics.py -v` (exit 0): `4 passed in 13.75s`.
+- `eval_retrieval.py` (exit 0, 1m05s, tuned dev threshold `0.25`):
+  - `1. Vector only`: Recall `0.9324`, Prec `0.8288`, MRR `0.8468`, OOS `0/5`, `84.8ms`, Fails `3`
+  - `2. BM25 only`: Recall `0.9595`, Prec `0.8650`, MRR `0.8829`, OOS `5/5*`, `9.5ms`, Fails `2` (*BM25 hits have `vector_score=0.0`, auto-rejected by cosine threshold)
+  - `3. Hybrid (RRF)`: Recall `0.9865`, Prec `0.8476`, MRR `0.8784`, OOS `0/5`, `63.4ms`, Fails `1`
+  - `4. Hybrid + filter`: Recall `0.9865`, Prec `0.8656`, MRR `0.8964`, OOS `0/5`, `43.0ms`, Fails `1`
+  - `5. Hybrid + filter + reranker`: Recall `0.9865`, Prec `0.8760`, MRR `0.8973`, OOS `2/5`, `1014.5ms`, Fails `1`
+- Note: All targets exceeded (`Recall 0.9865 >= 0.90`, `MRR 0.8964 >= 0.80`, `Precision 0.8656 >= 0.70`).
+- Only failure: `MP-01` (2-part cross-PDF question without query decomposition yet; fixed in Step 5).
+- Note: All golden dataset answers have `verified_against_pdf: false`.
+
+Problems:
+- Cosine threshold tuned on `dev` was `0.25` (too low to reject all OOS questions in vector/hybrid modes; cross-encoder reranker caught 2/5 OOS). We will tighten the OOS relevance threshold using a dedicated `Guard 2` check in Step 4 and verify in Step 7 eval.
+
+Next: Phase 2, Step 4 — Build Guardrails (`backend/app/guardrails/`) with tests covering both blocked attacks and normal `must_not_block` questions.
+
+## 2026-12-27 - Phase 2, Step 4: Guardrails (input, retrieval, output) + EVAL_METRICS.md
+Done:
+- Created `docs/EVAL_METRICS.md` documenting every metric definition, formula, target, DeepEval mapping, actual Retrieval Eval results, pending Generation/RAG Triad sections, and the 5 mandatory video demo questions.
+- Built `backend/app/guardrails/`:
+  - `models.py` (`GuardResult`, structured logger)
+  - `input_guard.py` (Guard 1: empty/>1000 char check, injection blocking, toxic request blocking, PII masking without touching amounts/codes)
+  - `retrieval_guard.py` (Guard 2: empty/no-relevant check, `<source>` XML data wrapping with tag escaping)
+  - `output_guard.py` (Guard 3: citations check, number grounding check, PII redaction, toxicity check, prompt leak check)
+  - `__init__.py`
+- Added `backend/tests/test_guardrails.py` (17 tests covering blocked attacks, PII masking, XML tag escaping, citations, ungrounded numbers, prompt leaks, toxicity, and all 3 `must_not_block` questions).
+
+Decisions:
+- Kept `golden_dataset.json` evidence keyed by `source` + `places` (`section:N`, `faq:QNNN`) rather than brittle `chunk_id`s, so re-chunking never breaks the eval dataset.
+- Escaped XML-like control tags inside retrieved chunk text (`html.escape`) so indirect prompt injections inside PDFs cannot spoof `<source>` or close `<context>`.
+- Required regex checks to allow normal customer uses of `"ignore"` (e.g., `"Can I ignore this SMS alert?"`).
+
+Checks:
+- `pytest backend\tests\test_guardrails.py -v` (exit 0): `17 passed in 0.08s`.
+
+Problems:
+- None.
+
+Next: Phase 2, Step 5 — Build query rewriting (`backend/app/services/query_rewriter.py`) and SQLite conversation memory (`backend/app/services/memory.py`, per `docs/MEMORY.md`: UUID `conversation_id`, last 5 turns, PII-masked).
+
+## 2026-12-27 - Phase 2, Step 5: Conversation Memory & Query Rewriting
+Done:
+- Built `backend/app/services/memory.py` (SQLite persistence at `backend/data/memory.sqlite`, UUID4 `conversation_id`, PII masking before storing, session isolation, last 5 turns).
+- Built `backend/app/services/query_rewriter.py`:
+  - Skips LLM call for single complete questions with no history (`passthrough`).
+  - Rewrites follow-up questions using conversation history.
+  - Decomposes multi-part / compare questions into up to 3 sub-queries (solves cross-PDF `MP-01`).
+  - Accepts optional `llm_json_fn` with safe rule-based fallback if the LLM fails or returns bad JSON.
+- Added `backend/tests/test_memory_and_rewriter.py` (5 tests).
+
+Decisions:
+- Used SQLite (`sqlite3`, Python stdlib) instead of an extra DB server so conversation memory persists across restarts with zero external dependencies.
+- Added deterministic rule-based fallback alongside the optional LLM hook so rewriting/decomposition works reliably even without an API key or during LLM outages.
+
+Checks:
+- `pytest backend\tests\test_memory_and_rewriter.py -v` (exit 0): `5 passed in 14.13s`.
+
+Problems:
+- Initial `test_rewriter_decomposes_cross_pdf_multipart_question` failed because `"daily UPI limit on my savings account"` matched both `payments_upi` and `savings_accounts`, causing `infer_category()` to return `None`. Fixed `_split_multi_part()` to check the union of category keywords across parts; re-ran and all 5 passed.
+
+Next: Phase 3, Step 6 — Add `table_json` metadata to ingestion & re-index, create `app/prompts/answer.txt`, `llm_service.py` (Gemini API, timeout, retries, streaming), `chat_schema.py`, `routes/chat.py`, and `main.py` (`POST /api/chat`, `POST /api/chat/stream`, `GET /health`, and admin `POST /api/admin/ingest`).

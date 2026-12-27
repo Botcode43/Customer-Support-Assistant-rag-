@@ -6,6 +6,9 @@ chromadb==1.5.9
 pydantic==2.14.4
 pytest==9.2.0
 
+# Phase 2: Retrieval dependencies (pinned versions)
+rank-bm25==0.2.2
+
 # Phase 3 (will be added when building the API):
 # fastapi==...
 # uvicorn==...

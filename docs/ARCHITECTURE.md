@@ -20,8 +20,8 @@ flowchart LR
         VAL --> REP["data/reports/ingestion_report.json"]
     end
 
-    subgraph P2["Phase 2: Retrieval [Planned]"]
-        Q["User Question"] --> RET["retriever.py<br/>(Vector -> Hybrid BM25 + Rerank)"]
+    subgraph P2["Phase 2: Retrieval [In Progress]"]
+        Q["User Question"] --> RET["retriever.py<br/>(Hybrid Vector + BM25 + RRF) [Built]"]
         VS --> RET
     end
 
@@ -52,7 +52,14 @@ flowchart LR
 | Ingest CLI | `backend/scripts/ingest.py` | Runs the full ingestion pipeline end-to-end (`--reset`, `--render-pages`) and writes `ingestion_report.json`. | Built |
 | Inspector CLI | `backend/scripts/inspect_chunks.py` | Inspects collection count and runs test queries / the 6 example questions against ChromaDB. | Built |
 | Phase 1 Tests | `backend/tests/test_*.py` | 12 pytest tests covering loader, preprocessing, chunking, policy codes, and incremental indexing. | Built |
-| Retriever | `backend/app/services/retriever.py` | Searches ChromaDB (later hybrid BM25 + reranking). | Planned (Phase 2) |
+| Golden Dataset | `backend/app/evaluation/golden_dataset.json` | 55 labeled evaluation cases (30 factual, 4 follow-up, 3 multi-part, 5 OOS, 6 injection, 2 PII, 2 toxic, 3 must-not-block; 19 dev / 36 test) + `data/reports/golden_review.md`. | Built (unverified) |
+| Retriever | `backend/app/services/retriever.py` | Hybrid Vector (ChromaDB) + BM25 (`rank-bm25`) + RRF + `dup_group` collapsing + category filter + optional reranker + confidence indicator. | Built |
+| Search CLI | `backend/scripts/search.py` | Runs single or 6 example searches and prints a score/confidence table. | Built |
+| Retrieval Eval | `backend/app/evaluation/eval_retrieval.py` | Compares 5 retrieval setups (Recall@5, Precision@5, MRR@5, OOS, latency) -> `data/reports/retrieval_eval.{json,md}`. | Built |
+| Guardrails | `backend/app/guardrails/` | Guard 1 (input/injection/PII), Guard 2 (relevance + XML escaping), Guard 3 (citations/numbers/PII/toxicity/prompt leak). | Built |
+| Memory | `backend/app/services/memory.py` | SQLite conversation store (UUID sessions, last 5 turns, PII-masked before saving). | Built |
+| Query Rewriter | `backend/app/services/query_rewriter.py` | Passthrough for simple questions, follow-up rewriting, multi-part decomposition (max 3), safe LLM fallback. | Built |
+| Eval Metrics Doc | `docs/EVAL_METRICS.md` | Living reference of Retrieval, Generation, and RAG Triad metrics, DeepEval mapping, and actual results. | Built |
 | LLM Service | `backend/app/services/llm_service.py` | Generates grounded answers with citations via Gemini API. | Planned (Phase 3) |
 | FastAPI App | `backend/app/main.py`, `routes/chat.py` | Serves chat API endpoints. | Planned (Phase 3) |
 | Evaluation | `backend/app/evaluation/` | Test questions and automated retrieval/answer evaluation. | Planned (Phase 4) |

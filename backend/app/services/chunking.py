@@ -39,7 +39,14 @@ CATEGORY_LABELS: dict[str, str] = {
 # conditions are intentionally NEVER masked.
 DUP_MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bQ\d{3}\b"), "<FAQ_ID>"),
-    (re.compile(r"\b(case|incident case|node|clause|batch job|batch|job)\s+#?\d+\b", re.I), r"\1 <NUM>"),
+    (
+        re.compile(
+            r"\b(incident case|product query|operational inquiry|operational case|security case|"
+            r"card operational case|case|query|inquiry|node|clause|batch job|batch|job)\s+#?\d+\b",
+            re.I,
+        ),
+        r"\1 <NUM>",
+    ),
     (re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)+\b"), "<CODE>"),
     (re.compile(r"\b(Rule|Standard)\s+\d+\.\d+\b", re.I), r"\1 <NUM>"),
     (re.compile(r"\bSection\s+\d+\b", re.I), "Section <NUM>"),

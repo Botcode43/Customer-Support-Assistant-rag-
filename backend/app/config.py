@@ -46,6 +46,22 @@ EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
 # ChromaDB settings
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "finbase_kb")
 
+# Phase 2: Retrieval settings
+TOP_K = int(os.getenv("TOP_K", "5"))
+CANDIDATE_K = int(os.getenv("CANDIDATE_K", "20"))
+RRF_K = int(os.getenv("RRF_K", "60"))
+RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.35"))
+RERANK_MODEL = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+
+# Phase 3: LLM settings (used in Step 6)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
+
+# Phase 2 Step 5: SQLite memory DB path
+MEMORY_DB_PATH = DATA_DIR / "memory.sqlite"
+
 
 def ensure_directories() -> None:
     """Create all required data and vector store directories if missing."""
