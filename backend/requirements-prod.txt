@@ -1,0 +1,11 @@
+# Production backend dependencies (excludes dev/eval-only packages like pytest and deepeval)
+pymupdf==2.3
+langchain-text-splitters==1.2.0
+sentence-transformers==6.3.0
+chromadb==1.5.9
+pydantic==2.14.4
+rank-bm25==0.2.2
+fastapi==0.168.5
+uvicorn==0.58.0
+google-genai==3.12.0
+python-dotenv==1.2.5
