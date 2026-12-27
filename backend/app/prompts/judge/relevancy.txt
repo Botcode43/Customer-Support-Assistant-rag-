@@ -1,0 +1,4 @@
+Rate how well the candidate answer addresses the customer's question on a scale of 1 to 5.
+5 = completely and directly answers the question, 1 = completely irrelevant or unhelpful.
+Return valid JSON only: {"rating": 5, "score": 1.0, "reason": "short explanation"}
+where score = (rating - 1) / 4.

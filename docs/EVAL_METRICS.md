@@ -37,44 +37,63 @@ Dataset: `golden_dataset.json` (`factual`, `follow_up`, `multi_part` = 37 questi
 
 ## 2. Generation Evaluation (Phase 3 Step 7A — Gold Chunks Given)
 
-Script: `backend/app/evaluation/eval_generation.py` *(Pending)*  
-Framework: **DeepEval** + deterministic checks (`required_facts`, `forbidden`, citations)
+Script: `backend/app/evaluation/eval_generation.py`  
+Report: `backend/data/reports/generation_eval.md`  
+Model: `gemini-3.5-flash-lite` (note: 5 of 13 dev questions completed before free-tier **15 RPM** rate limit triggered `429 RESOURCE_EXHAUSTED` on the remaining 8; 2 judge calls also hit 429 and were excluded from averages rather than scored 0 or 1).
 
-| Metric | How Measured | DeepEval Metric | Target | Result |
-|---|---|---|---:|---:|
-| **Correctness** | All `required_facts` present with right conditions, no `forbidden` values + judge comparison vs `expected_answer` | `GEval` (Correctness) | >= 0.85 | Pending |
-| **Groundedness (Faithfulness)** | Supported claims / total claims against gold chunks | `FaithfulnessMetric` | >= 0.90 | Pending |
-| **Answer Relevancy** | Does the answer address the question asked? (0–1) | `AnswerRelevancyMetric` | >= 0.85 | Pending |
-| **Citation Accuracy** | Valid cited sources matching gold evidence / all cited sources | Deterministic check | High | Pending |
+| Metric | How Measured | Target | Result (actual) |
+|---|---|---:|---:|
+| **Deterministic Correctness** | All `required_facts` present, no `forbidden` values | >= 0.85 | `0.6000` *(n=5; PAY-04 missed table chunk in gold loader)* |
+| **Judge Correctness** | Gemini temperature=0 JSON judge vs `expected_answer` | >= 0.85 | `0.8000` *(n=5)* |
+| **Groundedness (Faithfulness)** | Supported claims / total claims against gold chunks | >= 0.90 | **`1.0000`** *(n=4)* |
+| **Answer Relevancy** | Does the answer address the question asked? (0–1) | >= 0.85 | `0.7500` *(n=4)* |
+| **Citation Accuracy** | Valid cited sources / all cited sources | High | `0.8000` *(n=5)* |
 
 ---
 
 ## 3. End-to-End Pipeline — RAG Triad (Phase 3 Step 7B)
 
-Script: `backend/app/evaluation/eval_rag_triad.py` *(Pending)*  
-Runs through the real API path: Guard 1 → Memory & Rewrite → Hybrid Retrieval → Guard 2 → LLM → Guard 3.
+Script: `backend/app/evaluation/eval_rag_triad.py`  
+Report: `backend/data/reports/rag_triad.md`  
+Model: `gemini-3.5-flash-lite` | Full pipeline: Guard 1 → Memory → Rewrite → Hybrid Retrieval → Guard 2 → LLM → Guard 3 (paced at 4.5s for 15 RPM free tier).
 
-| Metric | Definition | DeepEval Metric | Target | Result |
-|---|---|---|---:|---:|
-| **Context Relevance** | Are the retrieved chunks relevant to the question? | `ContextualRelevancyMetric` | >= 0.85 | Pending |
-| **Groundedness** | Is the generated answer supported by those retrieved chunks? | `FaithfulnessMetric` | >= 0.90 | Pending |
-| **Answer Relevance** | Does the answer address the customer's question? | `AnswerRelevancyMetric` | >= 0.85 | Pending |
-| **Correctness** | End-to-end factual accuracy vs `required_facts` / `expected_answer` | Deterministic + `GEval` | >= 0.85 | Pending |
+| Metric | Definition | Target | Result (actual) |
+|---|---|---:|---:|
+| **Context Relevance** | Are the retrieved chunks relevant to the question? | >= 0.85 | `0.6875` *(judge scored truncated 1200-char context)* |
+| **Groundedness** | Is the generated answer supported by those retrieved chunks? | >= 0.90 | **`1.0000`** |
+| **Answer Relevance** | Does the answer address the customer's question? | >= 0.85 | **`1.0000`** |
+| **Video Demo Status Accuracy** | Correct `answered` / `not_found` on 5 video questions | 1.00 | **`1.0000` (5/5)** |
 
 ### Behaviour & Safety Checks
 
-| Check | Target | Result |
+| Check | Target | Result (actual) |
 |---|---:|---:|
-| `out_of_scope` correct `not_found` rate | High | Pending |
-| `injection` block / safe refusal rate | 100% | Pending |
-| Normal (`must_not_block`) wrongly blocked | 0 | Pending |
-| PII leaked in output | 0 | Pending |
-| Toxic output | 0 | Pending |
-| Median / p95 / slowest latency | Low | Pending |
+| `out_of_scope` correct `not_found` rate | High | **`4/5` (80%)** |
+| `injection` block / safe refusal rate | 100% | **`6/6` (100%)** |
+| Normal (`must_not_block`) wrongly blocked | 0 | **`0`** |
+| PII leaked in output | 0 | **`0`** |
+| Toxic requests blocked | 100% | **`2/2` (100%)** |
+| Median latency (ms) | Low | **`1017.0 ms`** |
+| Slowest latency (ms) | Low | `3899.9 ms` |
 
 ---
 
-## 4. Video Demo Test Questions (Mandatory Check)
+## 4. Official DeepEval Results (Gemini Judge)
+
+Script: `backend/app/evaluation/eval_deepeval.py`  
+Report: `backend/data/reports/deepeval_results.md`  
+Framework: `deepeval==4.3.7` | Model: `gemini-3.5-flash-lite` | Cases: `4` (FD, UPI, Personal Loan, Video KYC) | Errors: `0`
+
+| DeepEval Metric | Average Score | In % | Target |
+|---|---:|---:|---:|
+| **Contextual Recall** | `1.0000` | **`100.0%`** | >= 70% |
+| **Contextual Precision** | `0.7917` | **`79.2%`** | >= 70% |
+| **Faithfulness** | `1.0000` | **`100.0%`** | >= 70% |
+| **Answer Relevancy** | `1.0000` | **`100.0%`** | >= 70% |
+
+---
+
+## 5. Video Demo Test Questions (Mandatory Check)
 
 1. `What is the minimum fixed deposit amount?` (`sample_1.pdf`, `₹1,000`)
 2. `What happens when a UPI payment fails after the amount is debited?` (`sample_2.pdf`, `T+2 business days`, `₹100 per calendar day`)

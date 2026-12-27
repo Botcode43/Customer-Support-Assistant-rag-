@@ -114,6 +114,7 @@ class Chunk(BaseModel):
     policy_reference: str = ""
     policy_codes: str = ""
     dup_group: str = ""
+    table_json: str = ""
     token_count: int
     embed_text: str
     text: str

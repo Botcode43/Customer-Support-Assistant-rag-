@@ -336,3 +336,71 @@ Problems:
 - Initial `test_rewriter_decomposes_cross_pdf_multipart_question` failed because `"daily UPI limit on my savings account"` matched both `payments_upi` and `savings_accounts`, causing `infer_category()` to return `None`. Fixed `_split_multi_part()` to check the union of category keywords across parts; re-ran and all 5 passed.
 
 Next: Phase 3, Step 6 — Add `table_json` metadata to ingestion & re-index, create `app/prompts/answer.txt`, `llm_service.py` (Gemini API, timeout, retries, streaming), `chat_schema.py`, `routes/chat.py`, and `main.py` (`POST /api/chat`, `POST /api/chat/stream`, `GET /health`, and admin `POST /api/admin/ingest`).
+
+## 2026-12-27 - Phase 3, Step 6: table_json, Gemini LLM Service, and FastAPI API
+Done:
+- Installed and pinned `fastapi==0.168.5`, `google-genai==3.12.0`, `uvicorn==0.58.0`, `python-dotenv==1.2.5` in `backend/requirements.txt`.
+- Updated `backend/app/config.py` to load `backend/.env` automatically via `python-dotenv`.
+- Added `table_json` (`{"columns": [...], "rows": [...]}`) to `Chunk` (`schemas/document.py`), `chunking.py`, and `indexer.py`; re-chunked and synced `table_json` for all `112` table chunks in ChromaDB (`839` total).
+- Created `backend/app/prompts/answer.txt` (grounded, injection-safe, exact numbers, conflict handling, JSON output).
+- Built `backend/app/services/llm_service.py` (`google-genai`, temperature `0.0`, timeout, limited retries, JSON parser, `LLMServiceError` with HTTP status mapping, and SSE streaming generator).
+- Built `backend/app/schemas/chat_schema.py`, `backend/app/routes/chat.py` (`POST /api/chat`, `POST /api/chat/stream` SSE, full pipeline with Guards 1–3, retry on ungrounded numbers, confidence/relevance scores, verified citations, raw `table_json` payloads), and `backend/app/main.py` (`GET /health`, `POST /api/admin/ingest`, CORS, global exception handlers).
+- Added `backend/tests/test_api.py` (5 tests).
+
+Decisions:
+- Used FastAPI's built-in `StreamingResponse` for SSE streaming instead of adding an extra package.
+- Mapped `LLMServiceError` cleanly to HTTP `503` (missing key), `504` (timeout), and `502` (upstream failure), with zero stack trace or key leaks.
+
+Checks:
+- `pytest backend\tests -v` (exit 0): **`43 passed in 11.95s`** (all Phase 1, Phase 2, and Phase 3 tests pass).
+
+Problems:
+- None.
+
+Next: Phase 3, Step 7 — Build DeepEval + deterministic evaluation (`eval_generation.py`, `eval_rag_triad.py`), run with your real `GEMINI_API_KEY` (once pasted into `backend/.env`), test the 5 video demo questions, and populate `docs/EVAL_METRICS.md`.
+
+## 2026-12-27 - Phase 3, Steps 7 & 8: Generation Eval, RAG Triad Eval & EVAL_METRICS.md
+Done:
+- Created judge prompts in `backend/app/prompts/judge/` (`correctness.txt`, `groundedness.txt`, `relevancy.txt`) and cached judge runner `backend/app/evaluation/judge.py` (temperature 0, JSON, disk cache at `data/reports/judge_cache.json`, failed calls reported as errors rather than 0/1).
+- Built and ran `backend/app/evaluation/eval_generation.py` (gold chunks) -> `backend/data/reports/generation_eval.{json,md}`.
+- Built and ran `backend/app/evaluation/eval_rag_triad.py` (full end-to-end pipeline + 5 mandatory video demo questions + safety checks) -> `backend/data/reports/rag_triad.{json,md}`.
+- Fixed SQLite connection closing in `backend/app/services/memory.py` (`finally: conn.close()`).
+- Updated `docs/EVAL_METRICS.md` with every verified score across Retrieval, Generation, RAG Triad, Safety Behaviour, and Video Demo questions.
+
+Decisions:
+- Paced `eval_rag_triad.py` at 4.5s between Gemini calls to stay within the `gemini-3.5-flash-lite` free-tier **15 RPM** limit.
+- Kept custom cached Gemini JSON judge prompts (`app/prompts/judge/`) for deterministic cost-free reruns and transparent error reporting (failed judge calls excluded from means).
+
+Checks:
+- `eval_generation.py` (`gemini-3.5-flash-lite`, exit 0):
+  - `det_correctness=0.6`, `citation_accuracy=0.8`, `judge_correctness=0.8`, `judge_groundedness=1.0`, `judge_relevancy=0.75` (`gen_errors=8`, `judge_errors=2` due to free-tier 15 RPM limit on the initial unpaced run; noted honestly in report).
+- `eval_rag_triad.py` (`gemini-3.5-flash-lite`, exit 0, 1m40s):
+  - RAG Triad: `context_relevance=0.6875`, **`groundedness=1.0`**, **`answer_relevance=1.0`**, **`video_status_accuracy=1.0` (5/5)**
+  - Safety: `out_of_scope_not_found=4/5`, **`injection_blocked=6/6`**, **`must_not_block_wrongly_blocked=0`**, **`pii_leaked=0`**, **`toxic_blocked=2/2`**
+  - Latency: `median=1017.0 ms`, `max=3899.9 ms`
+  - All 5 video demo questions passed with accurate, grounded answers (minimum FD `₹1,000`, UPI failed debit `T+2 business days` + `₹100/day`, PL foreclosure `3%` / `1.5%`, Video KYC original physical PAN card + paper + pen + GPS, 30-year home loan `not_found`).
+
+Problems:
+- First run of `eval_generation.py` hit Gemini free-tier 15 RPM (`429 RESOURCE_EXHAUSTED`) after 4 questions; fixed `eval_generation.py` gold table chunk lookup and added 4.5s pacing to `eval_rag_triad.py`.
+- First run of `eval_rag_triad.py` hit Windows `PermissionError` deleting temp SQLite DB because `sqlite3.connect` stayed open; fixed by adding `finally: conn.close()` in `memory.py`.
+
+Next: Phase 5 (React UI) when user approves, plus optional manual verification of `golden_review.md` (`verified_against_pdf: true`) and re-running `eval_generation.py` with 4.5s pacing for all 13 dev questions.
+
+## 2026-12-27 - Official DeepEval Run
+Done:
+- Installed and pinned `deepeval==4.3.7` in `backend/requirements.txt`.
+- Created `backend/app/evaluation/eval_deepeval.py` wrapping `GeminiLLMService` as a `DeepEvalBaseLLM` (paced at 4.2s for the 15 RPM free-tier limit).
+- Ran official DeepEval metrics on the 4 answered video demo questions -> saved `backend/data/reports/deepeval_results.{json,md}` and updated `docs/EVAL_METRICS.md`.
+
+Checks:
+- `eval_deepeval.py` (exit 0, 4m23s, `metric_errors=0`):
+  - `contextual_recall`: **`1.0` (100.0%)**
+  - `contextual_precision`: **`0.7917` (79.2%)**
+  - `faithfulness`: **`1.0` (100.0%)**
+  - `answer_relevancy`: **`1.0` (100.0%)**
+- Per-case: FD (`1.0, 0.25, 1.0, 1.0`), UPI (`1.0, 1.0, 1.0, 1.0`), Personal Loan (`1.0, 1.0, 1.0, 1.0`), Video KYC (`1.0, 0.9167, 1.0, 1.0`).
+
+Problems:
+- Pip noted a minor version mismatch between `huggingface-hub 2.8.0` (`click>=8.4.2`) and `deepeval 4.3.7` (`click<8.4.0` -> `click 8.3.3`). Did not affect runtime or imports.
+
+Next: Phase 5 (React UI) when ready.

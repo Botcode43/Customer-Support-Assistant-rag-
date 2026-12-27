@@ -26,21 +26,25 @@ class ConversationMemory:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS messages (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    conversation_id TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS messages (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        conversation_id TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages (conversation_id, id)"
-            )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages (conversation_id, id)"
+                )
+        finally:
+            conn.close()
 
     @staticmethod
     def ensure_conversation_id(conversation_id: str | None = None) -> str:
@@ -54,11 +58,15 @@ class ConversationMemory:
             raise ValueError(f"Unsupported role: {role}")
         masked, _ = mask_pii((content or "").strip())
         now_iso = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (conversation_id, role, masked, now_iso),
-            )
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                    (conversation_id, role, masked, now_iso),
+                )
+        finally:
+            conn.close()
 
     def add_turn(self, conversation_id: str, user_message: str, assistant_message: str) -> None:
         """Persist one user+assistant turn (PII-masked)."""
@@ -68,7 +76,8 @@ class ConversationMemory:
     def get_history(self, conversation_id: str, max_turns: int | None = None) -> list[dict[str, str]]:
         """Return the last N turns (2*N messages) for this conversation in chronological order."""
         limit_msgs = (max_turns or self.max_turns) * 2
-        with self._connect() as conn:
+        conn = self._connect()
+        try:
             rows = conn.execute(
                 """
                 SELECT role, content FROM messages
@@ -78,9 +87,15 @@ class ConversationMemory:
                 """,
                 (conversation_id, limit_msgs),
             ).fetchall()
+        finally:
+            conn.close()
         return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
     def clear_conversation(self, conversation_id: str) -> None:
         """Delete all stored messages for a single conversation."""
-        with self._connect() as conn:
-            conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+        conn = self._connect()
+        try:
+            with conn:
+                conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+        finally:
+            conn.close()

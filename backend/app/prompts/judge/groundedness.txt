@@ -1,0 +1,4 @@
+Check whether EVERY factual claim in the candidate answer is directly supported
+by the provided <context> sources. Do not use outside knowledge.
+Return valid JSON only: {"supported_claims": 0, "total_claims": 0, "score": 0.0, "reason": "short explanation"}
+where score = supported_claims / total_claims (1.0 if no factual claims made and refusal is appropriate).

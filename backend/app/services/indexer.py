@@ -76,6 +76,7 @@ def _chunk_metadata(chunk: Chunk, file_hash: str) -> dict[str, str | int]:
         "policy_reference": chunk.policy_reference,
         "policy_codes": chunk.policy_codes,
         "dup_group": chunk.dup_group,
+        "table_json": chunk.table_json,
         "token_count": chunk.token_count,
         "file_hash": file_hash,
     }

@@ -25,9 +25,9 @@ flowchart LR
         VS --> RET
     end
 
-    subgraph P3["Phase 3: Generation [Planned]"]
-        RET --> LLM["llm_service.py<br/>(Gemini API)"]
-        LLM --> API["main.py / routes/chat.py<br/>(FastAPI)"]
+    subgraph P3["Phase 3: Generation [Built]"]
+        RET --> LLM["llm_service.py<br/>(Gemini API) [Built]"]
+        LLM --> API["main.py / routes/chat.py<br/>(FastAPI + SSE) [Built]"]
     end
 
     subgraph P5["Phase 5: Frontend [Planned]"]
@@ -60,8 +60,9 @@ flowchart LR
 | Memory | `backend/app/services/memory.py` | SQLite conversation store (UUID sessions, last 5 turns, PII-masked before saving). | Built |
 | Query Rewriter | `backend/app/services/query_rewriter.py` | Passthrough for simple questions, follow-up rewriting, multi-part decomposition (max 3), safe LLM fallback. | Built |
 | Eval Metrics Doc | `docs/EVAL_METRICS.md` | Living reference of Retrieval, Generation, and RAG Triad metrics, DeepEval mapping, and actual results. | Built |
-| LLM Service | `backend/app/services/llm_service.py` | Generates grounded answers with citations via Gemini API. | Planned (Phase 3) |
-| FastAPI App | `backend/app/main.py`, `routes/chat.py` | Serves chat API endpoints. | Planned (Phase 3) |
+| Gen & Triad Evals | `backend/app/evaluation/{judge,eval_generation,eval_rag_triad,eval_deepeval}.py` | Cached Gemini JSON judge + gold-chunk generation eval + end-to-end RAG Triad, safety checks, and official DeepEval (`deepeval==4.3.7`). | Built |
+| LLM Service | `backend/app/services/llm_service.py` | Gemini API (`google-genai`), temperature 0, timeout, retries, JSON parsing, SSE streaming. | Built |
+| FastAPI App | `backend/app/main.py`, `routes/chat.py` | Serves `POST /api/chat`, `POST /api/chat/stream`, `GET /health`, `POST /api/admin/ingest`, global exception handlers, confidence scores, and `table_json`. | Built |
 | Evaluation | `backend/app/evaluation/` | Test questions and automated retrieval/answer evaluation. | Planned (Phase 4) |
 | Frontend | `frontend/src/` | React chat UI. | Planned (Phase 5) |
 

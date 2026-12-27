@@ -1,0 +1,5 @@
+Compare the candidate answer with the expected answer for the question.
+Ignore minor wording differences. Focus on whether all required facts, numbers,
+and conditions match accurately with no contradictions or invented facts.
+Return valid JSON only: {"score": 0.0, "reason": "short explanation"}
+where score is 1.0 (fully correct), 0.5 (partially correct), or 0.0 (incorrect).

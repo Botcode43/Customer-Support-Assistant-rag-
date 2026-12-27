@@ -209,23 +209,28 @@ def _chunk_table(
 
     row_lines = [_format_table_row(table.headers, row) for row in table.rows]
     limit = config.CHUNK_TOKEN_LIMIT
-    groups: list[list[str]] = []
-    current_group: list[str] = []
+    groups: list[list[tuple[str, list[str]]]] = []
+    current_group: list[tuple[str, list[str]]] = []
 
-    for row_line in row_lines:
-        trial_body = "\n".join(current_group + [row_line])
+    for row_line, raw_row in zip(row_lines, table.rows):
+        trial_body = "\n".join([g[0] for g in current_group] + [row_line])
         if current_group and count_tokens(f"{context}\n{trial_body}") > limit:
             groups.append(current_group)
-            current_group = [row_line]
+            current_group = [(row_line, raw_row)]
         else:
-            current_group.append(row_line)
+            current_group.append((row_line, raw_row))
     if current_group:
         groups.append(current_group)
 
     chunks: list[Chunk] = []
     stem = Path(doc.source).stem
     for part_idx, group in enumerate(groups):
-        body = "\n".join(group)
+        body = "\n".join(g[0] for g in group)
+        raw_rows_part = [g[1] for g in group]
+        table_payload = json.dumps(
+            {"columns": table.headers, "rows": raw_rows_part},
+            ensure_ascii=False,
+        )
         embed_text = f"{context}\n{body}"
         tok_count = count_tokens(embed_text)
         codes = extract_policy_codes(body)
@@ -249,6 +254,7 @@ def _chunk_table(
                 page_end=table.page,
                 policy_codes="|".join(codes),
                 dup_group=compute_dup_group(body),
+                table_json=table_payload,
                 token_count=tok_count,
                 embed_text=embed_text,
                 text=body,

@@ -9,6 +9,9 @@ pytest==9.2.0
 # Phase 2: Retrieval dependencies (pinned versions)
 rank-bm25==0.2.2
 
-# Phase 3 (will be added when building the API):
-# fastapi==...
-# uvicorn==...
+# Phase 3: API & LLM dependencies (pinned versions)
+fastapi==0.168.5
+uvicorn==0.58.0
+google-genai==3.12.0
+python-dotenv==1.2.5
+deepeval==4.3.7
