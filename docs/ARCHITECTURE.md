@@ -30,8 +30,8 @@ flowchart LR
         LLM --> API["main.py / routes/chat.py<br/>(FastAPI + SSE) [Built]"]
     end
 
-    subgraph P5["Phase 5: Frontend [Planned]"]
-        API --> UI["frontend/src/<br/>(React UI)"]
+    subgraph P5["Phase 5: Frontend [Built]"]
+        API --> UI["frontend/src/<br/>(React + Vite UI) [Built]"]
     end
 ```
 
@@ -64,7 +64,7 @@ flowchart LR
 | LLM Service | `backend/app/services/llm_service.py` | Gemini API (`google-genai`), temperature 0, timeout, retries, JSON parsing, SSE streaming. | Built |
 | FastAPI App | `backend/app/main.py`, `routes/chat.py` | Serves `POST /api/chat`, `POST /api/chat/stream`, `GET /health`, `POST /api/admin/ingest`, global exception handlers, confidence scores, and `table_json`. | Built |
 | Evaluation | `backend/app/evaluation/` | Test questions and automated retrieval/answer evaluation. | Planned (Phase 4) |
-| Frontend | `frontend/src/` | React chat UI. | Planned (Phase 5) |
+| Frontend | `frontend/src/` | React + Vite customer support UI (powder beige & black theme, category cards, chat, tables, clickable source cards, confidence badges, follow-ups, reset). | Built |
 
 ## Data Flow (Phase 1)
 

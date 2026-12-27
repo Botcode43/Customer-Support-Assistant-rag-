@@ -404,3 +404,28 @@ Problems:
 - Pip noted a minor version mismatch between `huggingface-hub 2.8.0` (`click>=8.4.2`) and `deepeval 4.3.7` (`click<8.4.0` -> `click 8.3.3`). Did not affect runtime or imports.
 
 Next: Phase 5 (React UI) when ready.
+
+## 2026-12-27 - Phase 5: React Customer Support UI
+Done:
+- Updated CORS configuration in `backend/app/config.py` (`CORS_ORIGINS` env var, defaulting to local Vite/React origins `http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:3000`, `http://127.0.0.1:3000`) and `backend/app/main.py`.
+- Built React + Vite frontend in `frontend/` with a clean soft **powder beige & black** theme (`#F3EDE3` / `#FBF8F3` / `#141414`):
+  - `src/services/api.js` (`checkHealth`, `sendChatMessage` using Fetch API)
+  - `src/components/Header.jsx` (branding, Online/Offline status dot, New chat reset)
+  - `src/components/SuggestedQuestions.jsx` (4 category cards: Fixed Deposits, Credit Cards, Personal Loans, KYC & Security + sample prompt chips)
+  - `src/components/ChatWindow.jsx` (scrollable auto-scrolling conversation view)
+  - `src/components/ChatMessage.jsx` (user/assistant distinction, confidence badge, `not_found`/`blocked` styling, rendered `<table>` from `table_json`)
+  - `src/components/SourceReferences.jsx` (clickable source cards expanding section, page, policy codes, match %)
+  - `src/components/LoadingIndicator.jsx`, `ErrorMessage.jsx`, `ChatInput.jsx`
+  - `src/App.jsx`, `src/main.jsx`, `src/index.css`, `vite.config.js`, `.env.example`
+
+Decisions:
+- Used plain CSS design tokens in `src/index.css` instead of adding Tailwind/component libraries, keeping the frontend fast, dependency-light (only `react`, `react-dom`, `vite`), and easy to explain in an interview.
+- Configured Vite dev proxy (`/api` and `/health` -> `http://127.0.0.1:8000`) alongside `CORS_ORIGINS` on FastAPI so local development and production deployment both work cleanly.
+
+Checks:
+- `npm install && npm run build` in `frontend/` (exit 0, 34s): `added 65 packages, found 0 vulnerabilities`, **`dist/assets/index-*.js 230.96 kB`, built in 1.29s**.
+
+Problems:
+- None.
+
+Next: Phase 6 — Final `README.md`, deployment setup, and 5-minute demo video.

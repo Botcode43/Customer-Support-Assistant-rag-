@@ -65,6 +65,13 @@ LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
 # Phase 2 Step 5: SQLite memory DB path
 MEMORY_DB_PATH = DATA_DIR / "memory.sqlite"
 
+# CORS origins (comma-separated in .env for production)
+_raw_origins = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
+)
+CORS_ORIGINS: list[str] = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
 
 def ensure_directories() -> None:
     """Create all required data and vector store directories if missing."""
