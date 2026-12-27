@@ -1,0 +1,205 @@
+# Progress
+
+## Phase 1: Ingestion
+- [x] Project setup
+- [x] Parse
+- [x] Manual check of parsed output
+- [x] Preprocess
+- [x] Chunk
+- [x] Embed and index
+- [x] Validate and test
+
+## Notes and problems found
+(Add here. Useful for the "challenges" part of the video.)
+
+## Planned decisions (starting point)
+
+| Decision | Reason | Trade-off |
+|---|---|---|
+| PyMuPDF | Fast, gives layout positions, detects tables | Table detection needs checking |
+| Structure-aware chunking | Keeps a rule and its conditions together, gives exact citations | Parser depends on this document format |
+| One chunk per FAQ | Precise match and citation | Many small, similar chunks |
+| Keep all repeated clauses, tag with `dup_group` | Policy codes and conditions are not lost | Retrieval must handle repeated results |
+| Token limit 230 | Model cuts input at 256 tokens | More chunks |
+| all-MiniLM-L6-v2 | Small, free, runs on CPU | Weaker than larger models |
+| ChromaDB | Simple, local, stores metadata | Not for large scale |
+
+## Log
+
+## 2026-12-27 - Step 1: Project setup
+Done:
+- Verified folder structure matches `docs/PROJECT_STRUCTURE.md` (backend/app/{routes,schemas,services,evaluation}, backend/scripts, backend/tests, backend/data/{raw,parsed,processed,chunks,reports}, backend/vector_store, frontend/src/components).
+- Verified `backend/requirements.txt` pins exact installed versions (`pymupdf==2.3`, `langchain-text-splitters==1.2.0`, `sentence-transformers==6.3.0`, `chromadb==1.5.9`, `pydantic==2.14.4`, `pytest==9.2.0`).
+- Verified `backend/app/config.py`, `backend/.env.example`, and `.gitignore`.
+- Created `docs/ARCHITECTURE.md` with Mermaid diagram, component roles, data flow, and Built/Planned statuses.
+
+Decisions:
+- Kept all paths and settings centralized in `backend/app/config.py` using `Path(__file__).resolve()` so nothing depends on the current working directory. Rejected hardcoded strings or scattered constants.
+- Pinned exact versions from `.venv` in `requirements.txt` so builds are reproducible. Rejected unpinned ranges.
+- Will follow `docs/INGESTION_PIPELINE.md` and `AGENTS.md` for duplicates: keep all clauses/FAQs and tag with `dup_group`, rather than deleting/merging them at ingestion.
+
+Checks:
+- `Get-ChildItem "backend\data\raw"`: confirmed all 6 PDFs present (`sample_1.pdf`..`sample_6.pdf`, 53.8–59.0 KB each).
+- `.venv\Scripts\python.exe --version`: `Python 3.12.2`.
+- `.venv\Scripts\python.exe -m pip list`: confirmed all 6 pinned versions match `backend/requirements.txt`.
+- Imported `app.config` and ran `config.ensure_directories()`: `Config OK: ...\backend\data\raw dim: 384 limit: 230`.
+
+Problems:
+- Minor doc mismatch: `docs/DECISIONS.md` says "Merge ID-only duplicates", whereas `docs/INGESTION_PIPELINE.md`, `docs/PROGRESS.md`, and `AGENTS.md` say to keep all repeated clauses and tag them with `dup_group`. We will follow the newer rule (keep all, tag with `dup_group`).
+- Minor env note: `AGENTS.md` mentions Python 3.11; `.venv` is running Python 3.12.2. Everything installed cleanly.
+- `backend/app/config.py` and `.env.example` contain `DEDUP_ENABLED=true`, which we will treat as tagging `dup_group` (not dropping chunks).
+
+Next: Step 2 — Write `backend/app/services/document_loader.py` (and `backend/app/schemas/document.py`), run it on all 6 PDFs, render table pages to PNG in `backend/data/reports/pages/`, inspect real layout vs docs, and show one text page and one table side-by-side.
+
+## 2026-12-27 - Step 2: Parse PDFs (document_loader.py)
+Done:
+- Added `PAGES_DIR` to `backend/app/config.py` and ensured it is created in `ensure_directories()`.
+- Created `backend/app/schemas/document.py` with Pydantic models: `TableContent`, `Block`, `ParsedPage`, `ParsedDocument`.
+- Created `backend/app/services/document_loader.py` using PyMuPDF (`page.find_tables()` and `page.get_text("blocks")`), skipping text blocks that overlap table bboxes (>=50%), sorting blocks top-to-bottom in reading order, saving `backend/data/parsed/sample_N.json`, and rendering table pages to `backend/data/reports/pages/`.
+- Ran `document_loader.py` on all 6 PDFs and visually inspected rendered images (`sample_1_page_1.png`, `sample_4_page_3.png`) against parsed JSON.
+
+Decisions:
+- Used a 50% overlap ratio (`_rects_overlap`) between text block bbox and table bbox to prevent storing table text twice without accidentally dropping nearby text lines just outside a table border. Rejected strict containment (misses slightly padded blocks) and zero-overlap (drops adjacent lines).
+- Kept `document_loader.py` lossless: no text cleaning, no currency replacement, no header/footer stripping, and no cross-page table merging yet. That happens cleanly in Step 3 (`preprocessing.py`).
+
+Checks:
+- `PYTHONPATH=backend .venv\Scripts\python.exe -m app.services.document_loader` (exit 0, 1m11s):
+  - `sample_1.pdf` (`fixed_deposits`): 25 pages, 16 tables on pages [1, 2, 3, 4, 5, 6, 7, 8] -> 22 sections (missing 21), 100 FAQs, 18 `**`, 120 `I<digit>`
+  - `sample_2.pdf` (`payments_upi`): 25 pages, 19 tables on pages [2, 3, 4, 5, 6, 7, 8] -> 22 sections (missing 22), 100 FAQs, 2 `**`, 49 `I<digit>`
+  - `sample_3.pdf` (`credit_cards`): 26 pages, 20 tables on pages [3, 4, 5, 6, 7, 8, 9] -> 22 sections (missing 22), 100 FAQs, 0 `**`, 145 `I<digit>`
+  - `sample_4.pdf` (`savings_accounts`): 25 pages, 20 tables on pages [2, 3, 4, 5, 6, 7, 8, 9] -> 22 sections (missing 22), 100 FAQs, 0 `**`, 232 `I<digit>`
+  - `sample_5.pdf` (`personal_loans`): 26 pages, 16 tables on pages [2, 3, 4, 5, 6, 7, 8, 9] -> 23 sections (none missing), 100 FAQs, 0 `**`, 88 `I<digit>`
+  - `sample_6.pdf` (`kyc_compliance`): 25 pages, 15 tables on pages [3, 4, 5, 6, 7, 8] -> 21 sections (missing 21, 22), 100 FAQs, 8 `**`, 48 `I<digit>`
+- Visually compared `sample_1_page_1.png` with its JSON table (`Tenure Bucket` etc.): all 4 columns and 5 rows extracted cleanly and accurately.
+- Visually compared `sample_4_page_3.png` with its JSON: confirmed headerless continuation table (`SAV-OPS-501`..`504`) and visually confirmed `■` is the broken rupee glyph.
+
+Problems / layout differences vs docs:
+1. **Broken rupee glyph extracts as `I`, not `■`:** On the rendered PNG it appears as `■` (missing font glyph), but PyMuPDF extracts it as ASCII `I` before digits (682 total across all 6 PDFs; `\u25a0` count is 0). In Step 3, we must carefully inspect and replace currency `I<digit>` with `₹<digit>`.
+2. **Actual section counts differ from docs ("about 23"):** Only `sample_5` has all 23 sections. `sample_1`–`sample_4` have 22 (missing 21 or 22), `sample_6` has 21 (missing 21, 22) even though the TOC lists them.
+3. **Headerless continuation tables across pages:** E.g. `sample_4` page 3 top table (`SAV-OPS-501`..`504`) continues from page 2 without repeating headers, so PyMuPDF puts row 1 in `headers`. Step 3 should re-attach headers from the preceding table when column counts match.
+4. **No repeated page headers, footers, or page numbers:** The PDFs have clean white margins with no running headers/footers.
+5. **TOC uses raw Markdown links:** e.g. `• [Section 1: Wealth Management Clause 1](#section-1)`.
+6. **Source PDF typo preserved:** In `sample_4` page 3, Contactless Tap Daily Limit literally reads `■5,00,0` (extracted as `I5,00,0`). Preserved as-is per rules.
+
+Next: Wait for user confirmation of Step 2 layout findings, then build Step 3 (`backend/app/services/preprocessing.py`).
+
+## 2026-12-27 - Step 3: Preprocess parsed JSONs (preprocessing.py)
+Done:
+- Extended `backend/app/schemas/document.py` with `ProcessedTable`, `ProcessedFAQ`, `ProcessedSection`, and `ProcessedDocument`.
+- Built `backend/app/services/preprocessing.py` to normalize Unicode (NFKC), replace broken rupee glyph `I<digit>` with `₹<digit>`, strip `**` markdown leftovers, remove markdown TOC links, extract document header metadata, restore headers on continuation tables across pages, join wrapped lines while keeping bullets/headings separate, and parse sections and FAQs with `page` / `page_end`.
+- Ran `preprocessing.py` on all 6 PDFs -> saved `backend/data/processed/sample_N.json`.
+
+Decisions:
+- Replaced `I` before a digit only when not preceded by a letter, digit, or hyphen (`(?<![A-Za-z0-9\-])I(?=\d)`), after checking every match shape across all 6 PDFs and confirming they are all currency amounts (`₹10`, `₹1,000`, `₹5L`, `₹21 + GST`, etc.). Rejected blind `I` replacement (would corrupt words/codes).
+- Fixed headerless continuation tables by matching column count and checking whether row 0 starts with a policy/item code (`^[A-Z]{2,}-[A-Z0-9\-]+\d`). Restored 4 continuation tables across `sample_2`, `sample_3`, and `sample_4`.
+- Fixed wrapped FAQ questions by keeping lines inside the question until any open `(` is balanced before switching to `answer`.
+
+Checks:
+- `PYTHONPATH=backend .venv\Scripts\python.exe -m app.services.preprocessing` (exit 0):
+  - `sample_1.pdf`: `FB-POL-FDW-2026-V3`, eff `October 1, 2026`, 22 sections, 16 tables (0 cont fixed), 100 FAQs, 121 rupee fixes, 0 `■`
+  - `sample_2.pdf`: `FB-SOP-PAY-2026-V4`, eff `October 1, 2026`, 22 sections, 19 tables (1 cont fixed), 100 FAQs, 49 rupee fixes, 0 `■`
+  - `sample_3.pdf`: `FB-POL-CC-2026-V5`, eff `October 1, 2026`, 22 sections, 20 tables (2 cont fixed), 100 FAQs, 145 rupee fixes, 0 `■`
+  - `sample_4.pdf`: `FB-POL-SAV-2026-V3`, eff `October 1, 2026`, 22 sections, 20 tables (1 cont fixed), 100 FAQs, 235 rupee fixes, 0 `■`
+  - `sample_5.pdf`: `FB-POL-PL-2026-V4`, eff `October 1, 2026`, 23 sections, 16 tables (0 cont fixed), 100 FAQs, 88 rupee fixes, 0 `■`
+  - `sample_6.pdf`: `FB-POL-KYC-SEC-2026-V5`, eff `October 1, 2026`, 21 sections, 15 tables (0 cont fixed), 100 FAQs, 48 rupee fixes, 0 `■`
+- Verification across all 6 processed files:
+  - Total tables = 106 (matches Step 2 count, 0 dropped).
+  - Total FAQs = 600 (100/PDF), `empty_q=0`, `empty_a=0`, `no_ref=0`.
+  - Leftover `**` = 0, leftover `#section-` = 0, remaining `■` = 0.
+  - Unclosed-paren / split-answer FAQs = 0 (after fix).
+
+Problems:
+- First run split wrapped FAQ questions like `(Payment incident case\n1)` so `1)` leaked into the start of the answer. Fixed by requiring balanced parentheses before switching from question to answer, then re-ran and confirmed 0 bad FAQs.
+
+Next: Step 4 — Build `backend/app/services/chunking.py` (with `all-MiniLM-L6-v2` tokenizer, <=230 token limit, ~30 overlap only when splitting, row-formatted tables, one chunk per FAQ, and `dup_group` tagging without deleting any chunks).
+
+## 2026-12-27 - Step 4: Structure-aware chunking (chunking.py)
+Done:
+- Added `Chunk` Pydantic model to `backend/app/schemas/document.py`.
+- Built `backend/app/services/chunking.py` using the `all-MiniLM-L6-v2` tokenizer (`AutoTokenizer`), LangChain `RecursiveCharacterTextSplitter` with token length function, row-level `Column: value` table formatting, 1-FAQ-per-chunk rule, dual `embed_text`/`text` fields, policy code extraction, and ID-only `dup_group` hashing (no chunks deleted).
+- Ran `chunking.py` -> saved `backend/data/chunks/chunks.jsonl`.
+
+Decisions:
+- Counted tokens with `all-MiniLM-L6-v2`'s actual tokenizer including special tokens (not characters/words) so `embed_text` never silently truncates past 256 tokens. Capped at 230 tokens (`config.CHUNK_TOKEN_LIMIT`) with a hard word-boundary safety check.
+- Kept all repeated clauses and FAQs and tagged each chunk with `dup_group` (SHA-1 prefix after masking only IDs: `Q\d{3}`, case/node/clause/batch numbers, hyphenated codes, `Rule/Standard X.Y`, `Section N`). Never masked amounts, rates, days, limits, or conditions.
+- Stored `policy_codes` as `|`-joined strings and avoided `None` values so metadata is directly ChromaDB-compatible.
+
+Checks:
+- `PYTHONPATH=backend .venv\Scripts\python.exe -m app.services.chunking` (exit 0):
+  - `total_chunks`: 839 (`section`: 127, `table`: 112, `faq`: 600)
+  - Per PDF: `sample_1`: 138, `sample_2`: 141, `sample_3`: 144, `sample_4`: 140, `sample_5`: 141, `sample_6`: 135
+  - `unique_dup_groups`: 342
+  - `repeated_dup_groups`: 50 (547 chunks total; 0 deleted)
+  - Top repeated group sizes: 17, 16, 15, 15, 15, 14, 14, 14, 14, 13
+  - `max_tokens`: 230
+- Validation script on `chunks.jsonl`: `total=839 unique_ids=839 empty=0 over_230=0`.
+
+Problems:
+- Non-blocking warning from Hugging Face Hub on Windows (`symlinks` not supported in cache without Developer Mode). Tokenizer downloads and caches normally.
+
+Next: Step 5 — Build `embeddings.py`, `indexer.py`, `scripts/ingest.py`, and `scripts/inspect_chunks.py`. Run the 6 example questions and show top 5 results with scores.
+
+## 2026-12-27 - Step 5: Embeddings, incremental ChromaDB indexing, and query check
+Done:
+- Added `INDEX_MANIFEST_FILE` (`backend/vector_store/index_manifest.json`) to `backend/app/config.py`.
+- Built `backend/app/services/embeddings.py` (`all-MiniLM-L6-v2`, 384-d, `normalize_embeddings=True`, cached singleton, batched).
+- Built `backend/app/services/indexer.py` with SHA-256 **incremental indexing**:
+  - Tracks `file_hash`, `doc_code`, `effective_date`, `chunk_count`, and `indexed_at` per PDF in `index_manifest.json` (and stores `file_hash` in chunk metadata).
+  - Unchanged PDFs are **skipped** (no re-embedding, no duplicate inserts).
+  - Changed PDFs have their old chunks **deleted** before new chunks are embedded and upserted.
+  - Removed PDFs have their stale chunks **deleted** from ChromaDB and the manifest.
+  - `--reset` deletes and rebuilds the entire collection and manifest.
+- Built `backend/scripts/ingest.py` (full pipeline + validation report at `backend/data/reports/ingestion_report.json`).
+- Built `backend/scripts/inspect_chunks.py` (inspect collection stats and test queries / `--examples`).
+- Updated `docs/INGESTION_PIPELINE.md` with the duplicate-free incremental indexing strategy.
+
+Decisions:
+- Used SHA-256 content hashes in a local JSON manifest (`index_manifest.json`) instead of file timestamps or blind upserts. Timestamps can change on `git clone`/copy without changing content; blind upserts waste CPU re-embedding unchanged PDFs and leave stale chunks behind if a file shrinks or is deleted.
+- Used cosine distance (`hnsw:space: cosine`) in ChromaDB and converted distance to similarity as `1 - distance`.
+
+Checks:
+- First run `ingest.py --reset` (exit 0, 2m27s including model download):
+  - `JSONL chunks=839, ChromaDB chunks=839, actions={'indexed': 6}, dup_ids=0, empty=0, over_limit=0, max_tokens=230`
+  - `codes_missing=0` and `warnings=[]` for all 6 PDFs.
+- Second run `ingest.py` (no `--reset`, exit 0, 1m16s):
+  - `JSONL chunks=839, ChromaDB chunks=839, actions={'skipped': 6}, dup_ids=0, empty=0, over_limit=0, max_tokens=230`
+  - Model did not even load; all 6 PDFs skipped cleanly.
+- `inspect_chunks.py --examples --top-k 5`: **6/6 passed** expected PDF in top 5:
+  - FD senior rate (`sample_1.pdf`): #1 score `0.5786`
+  - Failed UPI reversal (`sample_2.pdf`): #1 score `0.7380`
+  - Annual fees and cashback (`sample_3.pdf`): #2 score `0.4332` (found #2, #3, #4)
+  - Savings interest rate (`sample_4.pdf`): #1 score `0.6250`
+  - Foreclosure charges (`sample_5.pdf`): #1 score `0.5861`
+  - Accepted KYC documents (`sample_6.pdf`): #1 score `0.6511`
+
+Problems / observations:
+- Because repeated FAQs are kept in the index (so no policy code is lost), raw vector search returns multiple near-identical FAQ copies in the top 5 (e.g., `q071`, `q051`, `q091`, `q041`, `q021` for FD senior rate). This confirms the planned Phase 2 design: collapse by `dup_group` at retrieval time while preserving all policy codes, and add hybrid BM25 + reranking (which will also boost `"Annual fees and cashback?"` above `0.43`).
+
+Next: Step 6 — Write unit tests (`test_loader.py`, `test_preprocessing.py`, `test_chunking.py`, plus incremental indexer test), run `pytest`, update `docs/PROGRESS.md` and `docs/ARCHITECTURE.md`, and complete Phase 1.
+
+## 2026-12-27 - Step 6: Tests and Phase 1 completion
+Done:
+- Added 4 pytest test modules covering every ingestion stage:
+  - `backend/tests/test_loader.py` (3 tests)
+  - `backend/tests/test_preprocessing.py` (3 tests)
+  - `backend/tests/test_chunking.py` (5 tests)
+  - `backend/tests/test_indexer.py` (1 test for incremental skip/update/remove with mocked embeddings on temp ChromaDB)
+- Ran full pytest suite: **12 passed in 11.32s**.
+
+Decisions:
+- Mocked `embed_texts` and used `tmp_path` for `test_indexer.py` so incremental indexing logic (skip/update/remove) is verified deterministically in milliseconds without touching `backend/vector_store/` or downloading weights.
+
+Checks:
+- `PYTHONPATH=backend .venv\Scripts\python.exe -m pytest backend\tests -v` (exit 0): `12 passed in 11.32s`.
+- All Phase 1 exit criteria checked:
+  - All 6 PDFs processed (839 chunks, 600 FAQs, 106 tables, 0 empty, 0 duplicate IDs).
+  - Max `embed_text` tokens = 230 (<= 230).
+  - 0 unexplained `■`, 0 leftover `**`, 0 leftover `#section-`.
+  - 0 missing policy codes across all 6 PDFs.
+  - Second run of `ingest.py` skipped all 6 PDFs (`actions={'skipped': 6}`, ChromaDB count stayed 839).
+  - All 6 example questions returned the expected PDF in the top 5 (6/6).
+
+Problems:
+- While writing `test_indexer.py`, caught a draft line calling `get_collection(client=None, collection_name="test_kb")` which would have touched the default `backend/vector_store/`. Fixed to pass `client=get_client(persist_dir)` before running pytest.
+
+Next: Phase 2 — Retrieval (`retriever.py` with `dup_group` collapsing preserving all policy codes, then hybrid BM25 + reranking).

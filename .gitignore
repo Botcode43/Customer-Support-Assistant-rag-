@@ -179,3 +179,11 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Project-specific ignores (rebuilt by `python -m scripts.ingest --reset`)
+node_modules/
+backend/vector_store/
+backend/data/parsed/
+backend/data/processed/
+backend/data/chunks/
+backend/data/reports/
