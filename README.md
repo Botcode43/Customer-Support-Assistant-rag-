@@ -42,7 +42,7 @@ Customers asking FinTech support questions (FD rates, UPI auto-reversal SLAs, cr
 | Language | Python 3.12 (`backend/`), JavaScript / React 19 (`frontend/`) |
 | PDF Parsing | PyMuPDF (`pymupdf==2.3`) |
 | Chunking | LangChain (`langchain-text-splitters==1.2.0`), Hugging Face `AutoTokenizer` |
-| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` (384-d, L2-normalized) |
+| Embeddings | `gemini-embedding-001` (768-d, L2-normalized, zero PyTorch in prod); optional local `all-MiniLM-L6-v2` |
 | Vector Store | ChromaDB (`chromadb==1.5.9`, persistent cosine collection `finbase_kb`) |
 | Keyword Search | BM25 (`rank-bm25==0.2.2`) with custom code/amount-preserving tokenizer |
 | Reranker (optional) | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
@@ -142,9 +142,8 @@ Built in `backend/app/services/document_loader.py` and `preprocessing.py` after 
 
 ## 11. Embedding Model
 
-- Model: `sentence-transformers/all-MiniLM-L6-v2`
-- Dimensions: `384`, `normalize_embeddings=True`, batch size `32`
-- Rationale: Free, fast on CPU, small footprint, and well-suited for local/interview deployment.
+- **Production default:** `gemini-embedding-001` via `google-genai` (**768 dimensions**, L2-normalized, automatic `429 retryDelay` backoff). Chosen to eliminate PyTorch RAM overhead (~700 MB → ~120 MB) so the backend runs reliably on **Render Free Tier (512 MB RAM)**.
+- **Optional local fallback:** `sentence-transformers/all-MiniLM-L6-v2` (384-d) when `EMBEDDING_PROVIDER=local`.
 
 ---
 
@@ -161,10 +160,11 @@ Built in `backend/app/services/document_loader.py` and `preprocessing.py` after 
 
 ## 13. Retrieval Strategy
 
-- **Vector search** (ChromaDB cosine, top 20) + **BM25** (`rank_bm25`, top 20) with a custom tokenizer keeping codes (`PAY-ERR-402`, `U30`, `T+2`, `3.49%`, `₹1,00,000`) intact.
+- **Vector search** (ChromaDB cosine) + **BM25** (`rank_bm25`) with a custom tokenizer keeping codes (`PAY-ERR-402`, `U30`, `T+2`, `3.49%`, `₹1,00,000`) intact.
+- **Wide pre-collapse pool (`pool_k = max(candidate_k * 3, 60)`):** Prevents repeated FAQ copies from starving unique section chunks before `dup_group` collapsing.
 - **Reciprocal Rank Fusion (RRF):** `score = sum(1 / (60 + rank))`
 - **`dup_group` collapsing:** returns 1 representative chunk while merging all member policy codes and sections.
-- **Metadata filtering:** infers `category` when unambiguous; retries unfiltered if needed.
+- **Top results:** `TOP_K = 7`, with optional `category` filtering and Gemini-calibrated confidence thresholds (`high >= 0.70`, `medium >= 0.58`, `low >= 0.48`).
 - **Optional cross-encoder reranker:** `cross-encoder/ms-marco-MiniLM-L-6-v2`.
 
 ---
@@ -214,20 +214,22 @@ cd ..
 Copy `backend/.env.example` to `backend/.env` (gitignored) and set your key:
 
 ```env
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+EMBEDDING_PROVIDER=gemini
+EMBEDDING_MODEL=gemini-embedding-001
+EMBEDDING_DIM=768
 CHROMA_COLLECTION=finbase_kb
 CHUNK_TOKEN_LIMIT=230
 CHUNK_OVERLAP_TOKENS=30
 EMBEDDING_BATCH_SIZE=32
 
-TOP_K=5
+TOP_K=7
 CANDIDATE_K=20
 RRF_K=60
 RELEVANCE_THRESHOLD=0.35
 RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2
 
 GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 LLM_TIMEOUT_SECONDS=30
 LLM_MAX_RETRIES=2
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000
@@ -308,19 +310,21 @@ Full metrics reference: [docs/EVAL_METRICS.md](docs/EVAL_METRICS.md).
 
 ### Official DeepEval (`deepeval==4.3.7`, 4 answered demo cases, 0 errors)
 
-| Metric | Average Score |
-|---|---:|
-| **Contextual Recall** | **`100.0%`** (1.0000) |
-| **Contextual Precision** | **`79.2%`** (0.7917) |
-| **Faithfulness** | **`100.0%`** (1.0000) |
-| **Answer Relevancy** | **`100.0%`** (1.0000) |
+| Metric | Local `all-MiniLM-L6-v2` (384-d) | Deployed `gemini-embedding-001` (768-d) |
+|---|---:|---:|
+| **Contextual Recall** | **`100.0%`** (1.0000) | **`100.0%`** (1.0000) |
+| **Contextual Precision** | `79.2%` (0.7917) | **`75.8%`** (0.7583) |
+| **Faithfulness** | **`100.0%`** (1.0000) | **`100.0%`** (1.0000) |
+| **Answer Relevancy** | **`100.0%`** (1.0000) | **`91.7%`** (0.9167) |
 
 ---
 
 ## 22. Deployment URL
 
-- **Public App URL:** *Pending deployment (Phase 6)*
-- **API Docs URL:** `<deployed-backend-url>/docs`
+- **Public App URL (Vercel):** https://customer-support-assistant-rag.vercel.app
+- **Backend API URL (Render):** https://customer-support-assistant-rag.onrender.com
+- **API Docs (Swagger):** https://customer-support-assistant-rag.onrender.com/docs
+- **Health Check:** https://customer-support-assistant-rag.onrender.com/health
 
 ---
 

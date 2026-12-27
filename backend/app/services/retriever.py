@@ -82,12 +82,21 @@ def confidence_label(
         if rerank_score >= -2.0:
             return "low"
         return "none"
-    if vector_score >= 0.60:
-        return "high"
-    if vector_score >= 0.45:
-        return "medium"
-    if vector_score >= 0.35:
-        return "low"
+    if config.EMBEDDING_PROVIDER == "gemini":
+        # gemini-embedding-001 cosine similarities sit higher (~0.47 unrelated, ~0.70+ relevant).
+        if vector_score >= 0.70:
+            return "high"
+        if vector_score >= 0.58:
+            return "medium"
+        if vector_score >= 0.48:
+            return "low"
+    else:
+        if vector_score >= 0.60:
+            return "high"
+        if vector_score >= 0.45:
+            return "medium"
+        if vector_score >= 0.35:
+            return "low"
     if vector_score == 0.0 and bm25_score >= 8.0:
         return "medium"
     if vector_score == 0.0 and bm25_score > 0.0:
@@ -331,8 +340,11 @@ class HybridRetriever:
         mode: SearchMode,
         category: str | None,
     ) -> list[dict]:
-        vec_hits = self._vector_search(query, k_cand, category) if mode in ("vector", "hybrid") else []
-        bm25_hits = self._bm25_search(query, k_cand, category) if mode in ("bm25", "hybrid") else []
+        # Pull a wider candidate pool before dup_group collapsing so repeated FAQs
+        # cannot starve unique section chunks out of the top results.
+        pool_k = max(k_cand * 3, 60)
+        vec_hits = self._vector_search(query, pool_k, category) if mode in ("vector", "hybrid") else []
+        bm25_hits = self._bm25_search(query, pool_k, category) if mode in ("bm25", "hybrid") else []
 
         if mode == "vector":
             return vec_hits

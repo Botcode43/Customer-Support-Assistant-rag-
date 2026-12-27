@@ -429,3 +429,38 @@ Problems:
 - None.
 
 Next: Phase 6 — Final `README.md`, deployment setup, and 5-minute demo video.
+
+## 2026-12-27 - Phase 6: README, Render + Vercel Deployment & Gemini Embeddings Migration
+Done:
+- Wrote complete 24-section `README.md`.
+- Created deployment configs: `backend/requirements-prod.txt` (lean, no PyTorch/`sentence-transformers`), `render.yaml`, and `frontend/vercel.json`.
+- Lazy-loaded heavy imports in `main.py`, `indexer.py`, and `retriever.py` for instant startup.
+- Diagnosed Render Free Tier **512 MB RAM OOM (`502 Bad Gateway` masquerading as CORS error)** when loading PyTorch/`all-MiniLM-L6-v2` on first `/api/chat`.
+- Migrated default embeddings to **Gemini Embedding API (`gemini-embedding-001`, 768-d, L2-normalized)** in `config.py` and `embeddings.py` (with automatic `429 retryDelay` backoff), added tokenizer fallback in `chunking.py`, and rebuilt local ChromaDB (839 chunks, `codes_missing=0`, `warnings=[]`).
+- Caught & fixed duplicate-FAQ starvation bug: widened pre-collapse candidate pool to `pool_k = max(k_cand * 3, 60)` and bumped `TOP_K` to `7` so `sample_1_sec_01` (`₹1,000` minimum FD) is always retrieved.
+- Calibrated `confidence_label()` for Gemini cosine scale (`high >= 0.70`, `medium >= 0.58`, `low >= 0.48`), computed `top_confidence`/`top_score` from best vector hit across all returned hits in `chat.py`, and updated `SourceReferences.jsx` to show `Keyword match` instead of `Match: 0%` for BM25-only hits.
+- Polished table display: merged split `table_json` parts (`tbl_1_p1` + `tbl_1_p2`) in order inside `chat.py`, and updated `answer.txt` so Gemini summarizes concisely instead of dumping raw `Column: value | ...` rows into prose.
+- Re-ran official DeepEval (`eval_deepeval.py`) on the new Gemini-embedded 839-chunk index (`0` errors).
+- Updated `docs/ARCHITECTURE.md`, `docs/EVAL_METRICS.md`, and `README.md` with live URLs and final verified scores.
+
+Decisions:
+- Switched from local PyTorch `all-MiniLM-L6-v2` to `gemini-embedding-001` (768-d) to stay 100% free on Render's 512 MB RAM tier (dropped image from ~3.6 GiB to lean Python packages, zero OOM crashes). Kept `EMBEDDING_PROVIDER=local` option in `embeddings.py` for offline use.
+
+Checks:
+- Gemini embedding sanity check: `dim=768 norm=1.0 torch_loaded=False st_loaded=False`.
+- Measured Gemini cosine separation for `"What is the minimum fixed deposit amount?"`: `FD sec_01 (₹1,000) = 0.7121`, `FD faq_q009 = 0.7724`, `PL foreclosure = 0.4900`, `Home loan = 0.4679`.
+- Local `ingest.py --reset` with Gemini embeddings: `JSONL=839, ChromaDB=839, actions={'indexed': 6}, codes_missing=0, warnings=[]`.
+- Official DeepEval (`gemini-embedding-001` + `gemini-3.5-flash-lite`, 4 video cases, `metric_errors=0`):
+  - `contextual_recall`: **`1.0000` (100.0%)**
+  - `contextual_precision`: **`0.7583` (75.8%)**
+  - `faithfulness`: **`1.0000` (100.0%)**
+  - `answer_relevancy`: **`0.9167` (91.7%)**
+- Live URLs verified: `https://customer-support-assistant-rag.onrender.com/health` (`status: ok`, `indexed_chunks: 839`, `llm_configured: true`) and `https://customer-support-assistant-rag.vercel.app`.
+
+Problems & fixes:
+- Render 512 MB OOM on PyTorch -> fixed by switching to Gemini Embedding API and removing `sentence-transformers` from `requirements-prod.txt`.
+- Gemini free-tier 100 texts/min embedding quota (`429`) -> fixed by parsing `retryDelay` in `embeddings.py`.
+- Duplicate FAQs starving `sample_1_sec_01` out of top 5 -> fixed with `pool_k=60` and `TOP_K=7`.
+- `Match: 0%` on BM25-only hits and double out-of-order table rendering -> fixed in `chat.py`, `answer.txt`, and `SourceReferences.jsx`.
+
+Next: Push final changes to GitHub (`git push`) so Render & Vercel auto-redeploy, run final incognito smoke test across all 6 categories, and record the <=5 minute demo video.

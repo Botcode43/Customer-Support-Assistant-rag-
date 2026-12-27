@@ -10,12 +10,18 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.2
+      - key: EMBEDDING_PROVIDER
+        value: gemini
       - key: EMBEDDING_MODEL
-        value: sentence-transformers/all-MiniLM-L6-v2
+        value: gemini-embedding-001
+      - key: EMBEDDING_DIM
+        value: "768"
       - key: EMBEDDING_BATCH_SIZE
-        value: "16"
+        value: "32"
       - key: CHROMA_COLLECTION
         value: finbase_kb
+      - key: TOP_K
+        value: "7"
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

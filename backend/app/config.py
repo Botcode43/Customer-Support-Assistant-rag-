@@ -40,17 +40,16 @@ CHUNK_OVERLAP_TOKENS = int(os.getenv("CHUNK_OVERLAP_TOKENS", "30"))
 DEDUP_ENABLED = os.getenv("DEDUP_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
 
 # Embedding settings
-EMBEDDING_MODEL = os.getenv(
-    "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
-)
-EMBEDDING_DIM = 384
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "gemini").strip().lower()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
 EMBEDDING_BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
 
 # ChromaDB settings
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "finbase_kb")
 
 # Phase 2: Retrieval settings
-TOP_K = int(os.getenv("TOP_K", "5"))
+TOP_K = int(os.getenv("TOP_K", "7"))
 CANDIDATE_K = int(os.getenv("CANDIDATE_K", "20"))
 RRF_K = int(os.getenv("RRF_K", "60"))
 RELEVANCE_THRESHOLD = float(os.getenv("RELEVANCE_THRESHOLD", "0.35"))

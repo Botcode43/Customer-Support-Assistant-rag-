@@ -50,9 +50,10 @@ def _build_sources_and_tables(
     cited_ids: list[str],
     source_map: dict[str, dict],
 ) -> tuple[list[SourceItem], list[TablePayload]]:
-    """Build backend-verified source citations and raw table_json payloads."""
+    """Build backend-verified source citations and merged raw table_json payloads."""
     sources: list[SourceItem] = []
     tables: list[TablePayload] = []
+    table_groups: dict[tuple[str, str, tuple[str, ...]], list[tuple[str, str, list[list[str]]]]] = {}
     seen: set[str] = set()
 
     for sid in cited_ids:
@@ -61,11 +62,13 @@ def _build_sources_and_tables(
         seen.add(sid)
         hit = source_map[sid]
         meta = hit["metadata"]
+        src_file = str(meta.get("source", ""))
+        src_sec = str(meta.get("section", ""))
         sources.append(
             SourceItem(
                 id=sid,
-                file=str(meta.get("source", "")),
-                section=str(meta.get("section", "")),
+                file=src_file,
+                section=src_sec,
                 page=int(meta.get("page", 0) or 0),
                 policy_codes=str(meta.get("policy_codes", "")),
                 confidence=hit.get("confidence", "none"),
@@ -76,15 +79,33 @@ def _build_sources_and_tables(
         if raw_tbl:
             try:
                 parsed = json.loads(raw_tbl)
-                tables.append(
-                    TablePayload(
-                        source_id=sid,
-                        columns=parsed.get("columns", []),
-                        rows=parsed.get("rows", []),
-                    )
-                )
+                cols = tuple(parsed.get("columns", []))
+                rows = parsed.get("rows", [])
+                if cols and rows:
+                    key = (src_file, src_sec, cols)
+                    chunk_id = str(hit.get("chunk_id", ""))
+                    table_groups.setdefault(key, []).append((chunk_id, sid, rows))
             except Exception:
                 pass
+
+    # Merge split parts of the same table in chunk_id order (e.g. tbl_1_p1 before tbl_1_p2).
+    for (_file, _sec, cols), parts in table_groups.items():
+        parts.sort(key=lambda item: item[0])
+        merged_rows: list[list[str]] = []
+        seen_rows: set[tuple[str, ...]] = set()
+        for _cid, _sid, rows in parts:
+            for row in rows:
+                rkey = tuple(row)
+                if rkey not in seen_rows:
+                    seen_rows.add(rkey)
+                    merged_rows.append(row)
+        tables.append(
+            TablePayload(
+                source_id=parts[0][1],
+                columns=list(cols),
+                rows=merged_rows,
+            )
+        )
     return sources, tables
 
 
@@ -153,9 +174,11 @@ def run_chat_pipeline(
         )
 
     context_xml, source_map = format_context_blocks(hits)
-    top_hit = hits[0]
-    top_confidence = top_hit.get("confidence", "none")
-    top_score = float(top_hit.get("vector_score", 0.0))
+    # Use the highest vector similarity across all returned hits so a BM25-only #1 hit
+    # never masks a strong semantic match as 0% / medium.
+    best_vec_hit = max(hits, key=lambda h: float(h.get("vector_score", 0.0)))
+    top_score = float(best_vec_hit.get("vector_score", 0.0))
+    top_confidence = best_vec_hit.get("confidence", "none")
 
     # LLM Generation (with 1 retry if Guard 3 flags ungrounded numbers)
     try:

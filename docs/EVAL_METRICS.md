@@ -82,14 +82,14 @@ Model: `gemini-3.5-flash-lite` | Full pipeline: Guard 1 → Memory → Rewrite �
 
 Script: `backend/app/evaluation/eval_deepeval.py`  
 Report: `backend/data/reports/deepeval_results.md`  
-Framework: `deepeval==4.3.7` | Model: `gemini-3.5-flash-lite` | Cases: `4` (FD, UPI, Personal Loan, Video KYC) | Errors: `0`
+Framework: `deepeval==4.3.7` | Judge & Generator: `gemini-3.5-flash-lite` | Cases: `4` (FD, UPI, Personal Loan, Video KYC) | Errors: `0`
 
-| DeepEval Metric | Average Score | In % | Target |
+| DeepEval Metric | Local `all-MiniLM-L6-v2` (384-d) | Deployed `gemini-embedding-001` (768-d) | Target |
 |---|---:|---:|---:|
-| **Contextual Recall** | `1.0000` | **`100.0%`** | >= 70% |
-| **Contextual Precision** | `0.7917` | **`79.2%`** | >= 70% |
-| **Faithfulness** | `1.0000` | **`100.0%`** | >= 70% |
-| **Answer Relevancy** | `1.0000` | **`100.0%`** | >= 70% |
+| **Contextual Recall** | **`100.0%`** (1.0000) | **`100.0%`** (1.0000) | >= 70% |
+| **Contextual Precision** | `79.2%` (0.7917) | **`75.8%`** (0.7583) | >= 70% |
+| **Faithfulness** | **`100.0%`** (1.0000) | **`100.0%`** (1.0000) | >= 70% |
+| **Answer Relevancy** | **`100.0%`** (1.0000) | **`91.7%`** (0.9167) | >= 70% |
 
 ---
 

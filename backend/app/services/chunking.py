@@ -9,7 +9,6 @@ from collections import Counter
 from pathlib import Path
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from transformers import AutoTokenizer
 
 from app import config
 from app.schemas.document import (
@@ -53,20 +52,29 @@ DUP_MASK_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _TOKENIZER = None
+_TOKENIZER_TRIED = False
 
 
 def get_tokenizer():
-    """Load and cache the embedding model's tokenizer once."""
-    global _TOKENIZER
-    if _TOKENIZER is None:
-        _TOKENIZER = AutoTokenizer.from_pretrained(config.EMBEDDING_MODEL)
+    """Load and cache Hugging Face tokenizer if installed (fallback to None on lean prod)."""
+    global _TOKENIZER, _TOKENIZER_TRIED
+    if not _TOKENIZER_TRIED:
+        _TOKENIZER_TRIED = True
+        try:
+            from transformers import AutoTokenizer
+
+            _TOKENIZER = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")
+        except Exception:
+            _TOKENIZER = None
     return _TOKENIZER
 
 
 def count_tokens(text: str) -> int:
-    """Count tokens using the embedding model's actual tokenizer (includes special tokens)."""
+    """Count tokens via HF tokenizer when installed, or lightweight estimate in lean prod."""
     tokenizer = get_tokenizer()
-    return len(tokenizer.encode(text, add_special_tokens=True))
+    if tokenizer is not None:
+        return len(tokenizer.encode(text, add_special_tokens=True))
+    return max(1, int(len(text.split()) * 1.4) + 2)
 
 
 def extract_policy_codes(text: str) -> list[str]:

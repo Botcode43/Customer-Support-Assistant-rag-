@@ -27,7 +27,9 @@ export default function SourceReferences({ sources }) {
         <div className="source-detail">
           <strong>{active.section}</strong> · Page {active.page}
           {active.policy_codes ? ` · Codes: ${active.policy_codes}` : ""}
-          {typeof active.score === "number" ? ` · Match: ${(active.score * 100).toFixed(0)}%` : ""}
+          {typeof active.score === "number" && active.score > 0
+            ? ` · Match: ${(active.score * 100).toFixed(0)}%`
+            : " · Keyword match"}
         </div>
       )}
     </div>
