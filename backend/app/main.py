@@ -12,7 +12,6 @@ from fastapi.responses import JSONResponse
 from app import config
 from app.routes.chat import router as chat_router
 from app.services.indexer import get_collection
-from scripts.ingest import run_pipeline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("finbase.app")
@@ -84,6 +83,8 @@ def health_check() -> dict:
 def admin_ingest(reset: bool = False) -> dict:
     """Trigger incremental SHA-256 ingestion (skips unchanged PDFs by default)."""
     try:
+        from scripts.ingest import run_pipeline
+
         report = run_pipeline(reset=reset, skip_render=True)
         return {
             "status": "ok",

@@ -11,7 +11,6 @@ import chromadb
 
 from app import config
 from app.schemas.document import Chunk
-from app.services.embeddings import embed_query, embed_texts
 
 
 def compute_file_hash(file_path: Path) -> str:
@@ -165,6 +164,8 @@ def index_chunks_incremental(
             collection.delete(where={"source": source})
 
         if source_chunks:
+            from app.services.embeddings import embed_texts
+
             vectors = embed_texts([c.embed_text for c in source_chunks])
             collection.upsert(
                 ids=[c.chunk_id for c in source_chunks],
@@ -196,6 +197,8 @@ def query_collection(
     """Query ChromaDB with a text question and return top_k matches with similarity scores."""
     client = get_client(persist_dir)
     collection = get_collection(client, collection_name)
+    from app.services.embeddings import embed_query
+
     vector = embed_query(query)
     kwargs: dict = {
         "query_embeddings": [vector],

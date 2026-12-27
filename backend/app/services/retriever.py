@@ -10,7 +10,6 @@ from typing import Literal
 from rank_bm25 import BM25Okapi
 
 from app import config
-from app.services.embeddings import embed_query
 from app.services.indexer import get_collection
 
 SearchMode = Literal["vector", "bm25", "hybrid"]
@@ -147,6 +146,8 @@ class HybridRetriever:
 
     def _vector_search(self, query: str, k: int, category: str | None) -> list[dict]:
         try:
+            from app.services.embeddings import embed_query
+
             collection = get_collection()
             vec = embed_query(query)
             kwargs: dict = {
